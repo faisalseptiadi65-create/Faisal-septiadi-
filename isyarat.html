@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Gesture Voice</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      background: black;
+    }
+
+    video, canvas {
+      position: absolute;
+      left: 0;
+      right: 0;
+      margin: auto;
+    }
+
+    button {
+      position: absolute;
+      z-index: 10;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      padding: 15px 25px;
+      font-size: 18px;
+    }
+  </style>
+</head>
+<body>
+
+<button onclick="startCamera()">START</button>
+
+<video class="input_video" autoplay playsinline muted></video>
+<canvas class="output_canvas"></canvas>
+
+<script>
+const videoElement = document.querySelector('.input_video');
+const canvasElement = document.querySelector('.output_canvas');
+const canvasCtx = canvasElement.getContext('2d');
+
+canvasElement.width = 640;
+canvasElement.height = 480;
+
+function speak(text) {
+  const msg = new SpeechSynthesisUtterance(text);
+  speechSynthesis.speak(msg);
+}
+
+let lastGesture = "";
+let lastTime = 0;
+
+function canSpeak(gesture) {
+  const now = Date.now();
+  if (gesture !== lastGesture || now - lastTime > 2000) {
+    lastGesture = gesture;
+    lastTime = now;
+    return true;
+  }
+  return false;
+}
+
+function isFist(lm) {
+  return (
+    lm[8].y > lm[6].y &&
+    lm[12].y > lm[10].y &&
+    lm[16].y > lm[14].y &&
+    lm[20].y > lm[18].y
+  );
+}
+
+function isOpen(lm) {
+  return (
+    lm[8].y < lm[6].y &&
+    lm[12].y < lm[10].y &&
+    lm[16].y < lm[14].y &&
+    lm[20].y < lm[18].y
+  );
+}
+
+function isThumbUp(lm) {
+  return lm[4].y < lm[3].y;
+}
+
+function isPointing(lm) {
+  return (
+    lm[8].y < lm[6].y &&
+    lm[12].y > lm[10].y &&
+    lm[16].y > lm[14].y &&
+    lm[20].y > lm[18].y
+  );
+}
+
+const gestures = [
+  { name: "halo", check: isOpen, text: "Halo" },
+  { name: "stop", check: isFist, text: "Stop" },
+  { name: "oke", check: isThumbUp, text: "Oke" },
+  { name: "satu", check: isPointing, text: "Satu" }
+];
+
+const hands = new Hands({
+  locateFile: (file) =>
+    `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+});
+
+hands.setOptions({
+  maxNumHands: 1,
+  minDetectionConfidence: 0.7,
+  minTrackingConfidence: 0.7
+});
+
+hands.onResults(results => {
+  canvasCtx.save();
+  canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+  canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+  if (results.multiHandLandmarks.length > 0) {
+    const landmarks = results.multiHandLandmarks[0];
+
+    drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: 'white'});
+    drawLandmarks(canvasCtx, landmarks, {color: 'red'});
+
+    for (let g of gestures) {
+      if (g.check(landmarks) && canSpeak(g.name)) {
+        speak(g.text);
+        break;
+      }
+    }
+  }
+
+  canvasCtx.restore();
+});
+
+const camera = new Camera(videoElement, {
+  onFrame: async () => {
+    await hands.send({image: videoElement});
+  },
+  width: 640,
+  height: 480
+});
+
+function startCamera() {
+  camera.start();
+}
+</script>
+
+</body>
+</html>
